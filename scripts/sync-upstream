@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Pull tool and dashboard updates from the upstream (public) repo into this copy.
+#
+# Usage: sync-upstream [branch]      (default: main)
+#
+# Needs a git remote named "upstream", added once:
+#   git remote add upstream https://github.com/brandon-saunders/offline-leetcode.git
+#   git remote set-url --push upstream NO_PUSH    # never push this copy's problems upstream
+#
+# Problems you added live in their own folders (and their stubs in their own .stubs/ files),
+# so upstream changes merge in without touching them.
+set -euo pipefail
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+cd "$(dirname "$SCRIPT_PATH")/.."
+BRANCH="${1:-main}"
+
+if ! git remote get-url upstream >/dev/null 2>&1; then
+  echo "No 'upstream' remote. Add it first:" >&2
+  echo "  git remote add upstream https://github.com/brandon-saunders/offline-leetcode.git" >&2
+  echo "  git remote set-url --push upstream NO_PUSH" >&2
+  exit 1
+fi
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Commit or stash your changes before syncing (git status shows uncommitted work)." >&2
+  exit 1
+fi
+
+git fetch upstream
+BEFORE="$(git rev-parse HEAD)"
+git merge --no-edit "upstream/$BRANCH"
+
+if [ "$BEFORE" = "$(git rev-parse HEAD)" ]; then
+  echo "Already up to date with upstream/$BRANCH."
+  exit 0
+fi
+
+echo
+echo "Changes pulled from upstream/$BRANCH:"
+git diff --stat "$BEFORE" HEAD
+
+if ! git diff --quiet "$BEFORE" HEAD -- dashboard/package.json dashboard/package-lock.json && [ -d dashboard/node_modules ]; then
+  echo
+  echo "Dashboard dependencies changed; installing..."
+  npm --prefix dashboard install
+fi

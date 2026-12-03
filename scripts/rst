@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Reset problem.py files to their blank starters.
+
+A reset problem.py keeps its run/reset commands comment block at the top, gets the blank
+`class Solution` skeleton (methods raise NotImplementedError), and gets the `__main__` block
+with the suggested example commented out. Your code in that file is overwritten.
+
+Usage:
+    rst 443                    # Reset one problem (asks for confirmation)
+    rst abc 2                  # Same selectors as `run`: number, name, company acronym, `pb N`, path
+    rst 443 75 pb 1            # Reset several problems at once
+    rst --all                  # Reset every problem
+    rst 443 -y                 # Skip the confirmation prompt
+
+Blank starters are stored under .stubs/ (see scripts/stubs.py).
+"""
+
+from __future__ import annotations
+
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+YES_FLAGS = {"-y", "--yes"}
+ALL_FLAG = "--all"
+MAX_LISTED = 25
+
+
+def load_module(name: str, path: Path):
+    loader = SourceFileLoader(name, str(path))
+    module = module_from_spec(spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+RUN = load_module("_run_script", REPO_ROOT / "scripts" / "run")
+STUBS = load_module("_stubs_lib", REPO_ROOT / "scripts" / "stubs.py")
+
+
+def split_selectors(tokens: list[str]) -> list[str]:
+    """Split on commas and join shortcut pairs, so `abc 2` becomes `abc/2` (as in `run`)."""
+    parts = [p for token in tokens for p in token.split(",") if p]
+    selectors, i = [], 0
+    while i < len(parts):
+        if parts[i].lower() in RUN.SHORTCUTS and i + 1 < len(parts) and parts[i + 1].lower() not in RUN.SHORTCUTS:
+            selectors.append(f"{parts[i]}/{parts[i + 1]}")
+            i += 2
+        else:
+            selectors.append(parts[i])
+            i += 1
+    return selectors
+
+
+def resolve(selectors: list[str]) -> list[Path] | None:
+    """Return one problem.py per selector, or None (after printing why) if any is missing or ambiguous."""
+    targets, ok = [], True
+    for selector in selectors:
+        matches = RUN.find_problems(selector)
+        if len(matches) == 1:
+            if matches[0] not in targets:
+                targets.append(matches[0])
+            continue
+        ok = False
+        if not matches:
+            print(f"No problem found matching '{selector}'.", file=sys.stderr)
+        else:
+            print(f"Multiple problems match '{selector}' (be more specific):", file=sys.stderr)
+            for match in matches:
+                print(RUN._format_match(match), file=sys.stderr)
+    return targets if ok else None
+
+
+def confirm(prompt: str) -> bool:
+    try:
+        answer = input(f"{prompt} [y/N] ")
+    except EOFError:
+        print()
+        return False
+    return answer.strip().lower() in {"y", "yes"}
+
+
+def main(argv: list[str]) -> int:
+    if not argv or any(a in {"-h", "--help"} for a in argv):
+        print(__doc__.strip())
+        return 0 if argv else 2
+
+    assume_yes = any(a in YES_FLAGS for a in argv)
+    reset_all = ALL_FLAG in argv
+    unknown = [a for a in argv if a.startswith("-") and a not in YES_FLAGS | {ALL_FLAG}]
+    if unknown:
+        print(f"Unknown option(s): {' '.join(unknown)}. See `rst --help`.", file=sys.stderr)
+        return 2
+    tokens = [a for a in argv if not a.startswith("-")]
+    if reset_all and tokens:
+        print("Use either --all or problem selectors, not both.", file=sys.stderr)
+        return 2
+    if not reset_all and not tokens:
+        print("Name a problem to reset (e.g. `rst 443`) or use `rst --all`.", file=sys.stderr)
+        return 2
+
+    if reset_all:
+        rel_targets = STUBS.all_targets()
+    else:
+        targets = resolve(split_selectors(tokens))
+        if targets is None:
+            print("Nothing was reset.", file=sys.stderr)
+            return 1
+        rel_targets = [STUBS.rel(t) for t in targets]
+
+    stubs = {t: text for t in rel_targets if (text := STUBS.load_stub(t)) is not None}
+    missing = [t for t in rel_targets if t not in stubs]
+    invalid = {t: STUBS.stub_problems(stubs[t]) for t in stubs if STUBS.stub_problems(stubs[t])}
+    if missing or invalid:
+        for target in missing:
+            print(f"No stored blank starter for {target}.", file=sys.stderr)
+        for target, problems in invalid.items():
+            print(f"Stored starter for {target} is malformed: {'; '.join(problems)}", file=sys.stderr)
+        print("Nothing was reset.", file=sys.stderr)
+        return 1
+
+    changed = [t for t in rel_targets if not (REPO_ROOT / t).exists() or (REPO_ROOT / t).read_text() != stubs[t]]
+    if not changed:
+        print("Already blank, nothing to reset:" if len(rel_targets) > 1 else f"Already blank: {rel_targets[0]}")
+        if len(rel_targets) > 1:
+            print(f"  {len(rel_targets)} problem(s)")
+        return 0
+
+    print("This overwrites your code in:")
+    for target in changed[:MAX_LISTED]:
+        print(f"  {target}")
+    if len(changed) > MAX_LISTED:
+        print(f"  ... and {len(changed) - MAX_LISTED} more")
+    if not assume_yes and not confirm(f"Reset {len(changed)} problem(s)?"):
+        print("Cancelled, nothing was reset.")
+        return 1
+
+    for target in changed:
+        (REPO_ROOT / target).write_text(stubs[target])
+    already = len(rel_targets) - len(changed)
+    print(f"Reset {len(changed)} problem(s)." + (f" ({already} already blank.)" if already else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

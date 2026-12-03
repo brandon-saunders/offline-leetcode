@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Start the progress dashboard at http://localhost:5317 (extra args go to vite, e.g. `dash --open`).
+# Installs the dashboard's npm dependencies on first run.
+set -euo pipefail
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+DASHBOARD_DIR="$(cd "$(dirname "$SCRIPT_PATH")/../dashboard" && pwd)"
+
+if [ ! -d "$DASHBOARD_DIR/node_modules" ]; then
+  echo "Installing dashboard dependencies (first run)..."
+  npm --prefix "$DASHBOARD_DIR" install
+fi
+
+cd "$DASHBOARD_DIR"
+exec npm run dev -- "$@"

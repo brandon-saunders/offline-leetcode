@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Run an offline LeetCode, OA prep, or project-based problem's tests by number, slug, or shortcut.
+
+Usage:
+    run 0041                   # Run LeetCode problem 0041 (zero-padded or not, e.g. `run 41`)
+    run first-missing          # Run by partial problem name (searches leetcode/ and oa-prep/)
+    run acme/1                 # Run OA prep problem by company and number (e.g. `acme/01`)
+    run acme/sweep             # Run OA prep problem by company and partial name
+    run acme                   # List matching problems under a company folder
+    run acme/1 -k edge         # Pass extra pytest flags after the problem selector
+    run abc 1                  # Run OA prep problem by company acronym and number (also `abc/1`)
+    run abc sweep              # Run OA prep problem by company acronym and partial name
+    run abc                    # List problems under the company with that acronym
+    run pb 1                   # Run project-based problem 01 (also `pb/1`, `pb <partial-name>`; `run pb` lists them)
+    run 41 -d                  # Debug: run problem.py itself (its `__main__` block) instead of the tests
+    run 41 --no-track          # Run the tests without logging a completion for the dashboard
+
+A full passing run (no test-selection flags like -k) logs a completion to .tracker/events.jsonl
+for the dashboard; passes within 30 minutes of the last logged one count once.
+
+Each oa-prep company folder declares its acronym in oa-prep/<company>/company.json
+({"acronym": "abc"}); the project-based shortcut is PROJECT_SHORTCUT.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LEETCODE_DIR = REPO_ROOT / "leetcode"
+OA_PREP_DIR = REPO_ROOT / "oa-prep"
+PROJECT_DIR = REPO_ROOT / "project-based"
+VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
+TEST_FILE_NAME = "test_problem.py"
+DEBUG_FLAGS = {"-d", "--debug"}
+NO_TRACK_FLAG = "--no-track"
+
+# pytest flags that only change output; any other extra flag (-k, -m, --lf, node ids, ...) may skip
+# tests, so the run does not count as a completion
+OUTPUT_ONLY_FLAGS = {"-v", "-vv", "-vvv", "-q", "-qq", "-s", "-l", "-x", "--exitfirst", "--showlocals", "--no-header"}
+OUTPUT_ONLY_PREFIXES = ("--tb=", "--color=", "--durations=", "--capture=", "-r")
+
+# Exact-match shortcut for project-based/<NN-slug>/ problems (`run pb 1`)
+PROJECT_SHORTCUT = "pb"
+COMPANY_FILE = "company.json"
+
+
+def load_company_acronyms() -> dict[str, str]:
+    """Map each short, exact-match acronym to its oa-prep company folder, from the folders' company.json."""
+    acronyms: dict[str, str] = {}
+    for file in sorted(OA_PREP_DIR.glob(f"*/{COMPANY_FILE}")) if OA_PREP_DIR.exists() else []:
+        try:
+            acronym = str(json.loads(file.read_text())["acronym"]).strip().lower()
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"Ignoring {file.relative_to(REPO_ROOT)}: {exc!r}", file=sys.stderr)
+            continue
+        if not acronym or acronym == PROJECT_SHORTCUT or acronym in acronyms:
+            print(f"Ignoring {file.relative_to(REPO_ROOT)}: acronym {acronym!r} is empty or already taken", file=sys.stderr)
+            continue
+        acronyms[acronym] = file.parent.name
+    return acronyms
+
+
+OA_COMPANY_ACRONYMS = load_company_acronyms()
+SHORTCUTS = {*OA_COMPANY_ACRONYMS, PROJECT_SHORTCUT}
+
+
+def _match_problem_selector(problem_dir_name: str, selector: str) -> bool:
+    lower_name = problem_dir_name.lower()
+    if selector.isdigit():
+        num = int(selector)
+        return lower_name.startswith(f"{num:02d}-") or lower_name.startswith(f"{num:04d}-")
+    return selector.lower() in lower_name
+
+
+def find_problems(query: str) -> list[Path]:
+    leetcode_problems = sorted(LEETCODE_DIR.glob("*/*/problem.py")) if LEETCODE_DIR.exists() else []
+    oa_problems = sorted(OA_PREP_DIR.glob("*/*/problem.py")) if OA_PREP_DIR.exists() else []
+    project_problems = sorted(PROJECT_DIR.glob("*/problem.py")) if PROJECT_DIR.exists() else []
+    all_problems = leetcode_problems + oa_problems + project_problems
+
+    # Support direct path or tab-completed relative path to a problem dir, problem.py, or test_problem.py
+    direct = REPO_ROOT / query
+    if direct.is_file() and direct.name in {"problem.py", TEST_FILE_NAME}:
+        return [direct.with_name("problem.py").resolve()]
+    if direct.is_dir() and (direct / "problem.py").is_file():
+        return [(direct / "problem.py").resolve()]
+
+    cleaned = query.strip("/")
+
+    # `run pb`, `run pb/1`, `run project-based/1`: project-based problems only
+    for project_prefix in (f"{PROJECT_SHORTCUT}/", f"{PROJECT_DIR.name}/"):
+        if cleaned.lower() == project_prefix[:-1] or cleaned.lower().startswith(project_prefix):
+            project_part = cleaned[len(project_prefix) :]
+            if not project_part:
+                return project_problems
+            return [p for p in project_problems if _match_problem_selector(p.parent.name, project_part)]
+
+    for root_prefix in ("oa-prep/", "leetcode/"):
+        if cleaned.lower().startswith(root_prefix):
+            scope = oa_problems if root_prefix == "oa-prep/" else leetcode_problems
+            cleaned = cleaned[len(root_prefix) :]
+            break
+    else:
+        scope = all_problems
+
+    # Company acronyms are exact matches and take precedence over partial name matching
+    acronym, _, acronym_problem = cleaned.partition("/")
+    company = OA_COMPANY_ACRONYMS.get(acronym.lower())
+    if company is not None:
+        company_problems = [p for p in oa_problems if p.parent.parent.name == company]
+        if not acronym_problem:
+            return company_problems
+        return [p for p in company_problems if _match_problem_selector(p.parent.name, acronym_problem)]
+
+    if "/" in cleaned:
+        group_part, problem_part = cleaned.split("/", 1)
+        group_needle = group_part.lower()
+        return [
+            p
+            for p in scope
+            if group_needle in p.parent.parent.name.lower()
+            and _match_problem_selector(p.parent.name, problem_part)
+        ]
+
+    # Bare digits always select LeetCode problem IDs so `run 1` stays unambiguous
+    if cleaned.isdigit():
+        prefix = f"{int(cleaned):04d}-"
+        return [p for p in leetcode_problems if p.parent.name.startswith(prefix)]
+
+    needle = cleaned.lower()
+    name_matches = [p for p in scope if needle in p.parent.name.lower()]
+    if name_matches:
+        return name_matches
+
+    # Fall back to matching an oa-prep company folder so `run acme` lists its problems
+    return [p for p in oa_problems if needle in p.parent.parent.name.lower()]
+
+
+def _format_match(path: Path) -> str:
+    rel = path.relative_to(REPO_ROOT)
+    root_name = rel.parts[0]
+    group_name = rel.parts[1]
+    if root_name == PROJECT_DIR.name:
+        return f"  {PROJECT_SHORTCUT}/{group_name}  (project-based)"
+    problem_name = rel.parts[2]
+    if root_name == "oa-prep":
+        return f"  {group_name}/{problem_name}  (oa-prep)"
+    return f"  {problem_name}  ({group_name})"
+
+
+def run_debug(python_bin: str, problem_file: Path, other_args: list[str]) -> int:
+    """Execute problem.py directly so its `if __name__ == "__main__":` block runs."""
+    if other_args:
+        print(f"-d runs problem.py directly and does not take pytest flags: {' '.join(other_args)}", file=sys.stderr)
+        return 2
+    print(f"Debugging {problem_file.relative_to(REPO_ROOT)}", flush=True)
+    # Put the repo root on the import path so debug blocks can `from debug_helpers import ...`
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO_ROOT), env.get("PYTHONPATH")]))
+    return subprocess.call([python_bin, str(problem_file)], cwd=REPO_ROOT, env=env)
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        return 0 if argv else 2
+
+    query, *extra_args = argv
+    # `run abc 1` / `run pb 1` are shorthand for `run abc/1` / `run pb/1`
+    if query.lower() in SHORTCUTS and extra_args and not extra_args[0].startswith("-"):
+        query = f"{query}/{extra_args[0]}"
+        extra_args = extra_args[1:]
+    matches = find_problems(query)
+
+    if not matches:
+        print(f"No problem found matching '{query}'.", file=sys.stderr)
+        return 1
+
+    if len(matches) > 1:
+        print(f"Multiple problems match '{query}':", file=sys.stderr)
+        for match in matches:
+            print(_format_match(match), file=sys.stderr)
+        return 1
+
+    python_bin = str(VENV_PYTHON if VENV_PYTHON.exists() else sys.executable)
+
+    if any(arg in DEBUG_FLAGS for arg in extra_args):
+        return run_debug(python_bin, matches[0], [a for a in extra_args if a not in DEBUG_FLAGS])
+
+    test_file = matches[0].with_name(TEST_FILE_NAME)
+    if not test_file.is_file():
+        print(f"No {TEST_FILE_NAME} found in {test_file.parent.relative_to(REPO_ROOT)}.", file=sys.stderr)
+        return 1
+
+    track = NO_TRACK_FLAG not in extra_args
+    extra_args = [a for a in extra_args if a != NO_TRACK_FLAG]
+
+    print(f"Running {test_file.relative_to(REPO_ROOT)}", flush=True)
+    cmd = [python_bin, "-m", "pytest", "-q", "-x", str(test_file), *extra_args]
+    code = subprocess.call(cmd, cwd=REPO_ROOT)
+    if code == 0 and track:
+        _track_completion(matches[0].parent, extra_args)
+    return code
+
+
+def _is_full_run(extra_args: list[str]) -> bool:
+    return all(arg in OUTPUT_ONLY_FLAGS or arg.startswith(OUTPUT_ONLY_PREFIXES) for arg in extra_args)
+
+
+def _track_completion(problem_dir: Path, extra_args: list[str]) -> None:
+    """Log a completion for the dashboard; never let tracking change the run's exit code."""
+    if not _is_full_run(extra_args):
+        print(f"Not tracked: partial run ({' '.join(extra_args)})")
+        return
+    try:
+        from progress import record_completion
+
+        print(record_completion(problem_dir))
+    except Exception as exc:  # noqa: BLE001 - tracking is best-effort
+        print(f"Not tracked: {exc}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

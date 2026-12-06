@@ -21,10 +21,10 @@ class MinStack:
     def pop(self) -> None:
         raise NotImplementedError
 
-    def top(self) -> int:
+    def top(self) -> int | None:
         raise NotImplementedError
 
-    def getMin(self) -> int:
+    def getMin(self) -> int | None:
         raise NotImplementedError
 
 

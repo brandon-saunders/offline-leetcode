@@ -16,7 +16,7 @@ python3 .agents/skills/add-problem/scripts/add_problem.py <command> ...
 | `lookup QUERY` | Find a LeetCode problem by number, title, slug, or URL. Prints number, title, difficulty, folder name, whether it is already in the repo, NeetCode topic, Python signature, example inputs, and the statement. |
 | `next oa COMPANY_FOLDER` / `next pb` | Next free two-digit folder number. |
 | `header FOLDER` | The exact run/reset commands comment block for the top of `problem.py`. |
-| `verify FOLDER --reference SOLVED.py [--snapshot]` | Checks the finished folder (see step 4). `--snapshot` stores the blank stub in `.stubs/` (used by `rst`) when every check passes. |
+| `verify FOLDER --reference SOLVED.py [--snapshot]` | Checks the finished folder (see step 4), including the test hint format from `scripts/check_test_hints.py`. `--snapshot` stores the blank stub in `.stubs/` (used by `rst`) when every check passes. |
 
 ## 1. Get the problem
 
@@ -100,6 +100,10 @@ Before writing each file, read the same file in two existing problems and match 
     - a large input near the constraint limits when feasible
   - Normalize order when any order is allowed, and `deepcopy` inputs that the solution may mutate.
   - Test behavior only, never implementation details. It must run in under 5 seconds against an efficient solution.
+  - Failure hints (printed by `conftest.py` when a test fails; match an existing test file such as `leetcode/two-pointers/0042-trapping-rain-water/test_problem.py`):
+    - Every test function has a docstring. The first paragraph starts with a type label and a colon (`Examples:`, `Edge case:`, `Brute-force check:`, `Performance:`, `Basic:`) and says what the test checks. After a blank line come 2-4 likely causes, one per `- ` line, specific to this problem and test (the missed condition, the off-by-one, the approach that is too slow), never generic advice.
+    - Literal parametrize cases use `param(..., id="kebab-id")` (`example-1`, `empty`, `max-length`, ...) with `from pytest import param`. Each case that is not a description example gets `marks=hint("...")` (`hint = pytest.mark.hint`): one sentence on what makes the case special.
+    - In loops over generated cases, the `assert` message names the failing input.
 
 ## 4. Verify (required)
 

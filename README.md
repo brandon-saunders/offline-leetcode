@@ -38,6 +38,8 @@ run 41 -d          # debug: run problem.py itself instead of the tests
 
 You can pass a problem number with or without leading zeros (`run 74`), a partial slug (`run search-a-2d`), or extra pytest flags (`run 74 -v`). OA prep problems live in `oa-prep/<company>/<NN-slug>/`, and each company folder can declare a short acronym in `oa-prep/<company>/company.json` (`{"acronym": "abc"}`) so `run abc 1` runs its first problem. Project-based and original problems live in `project-based/<NN-slug>/` and use the `pb` shortcut (`run pb 1`; `run pb` lists them). Each problem folder keeps your solution in `problem.py` and its tests in `test_problem.py`. You can also run any `test_problem.py` directly with `.venv/bin/python`.
 
+`run` stops at the first failing test and prints short tracebacks (`run 74 --tb=long` for full ones). Above the short test summary, a "failure hints" section says what the failed test checks, shows the failing input and assertion, and lists likely causes. The text comes from the test's docstring and from `pytest.mark.hint` notes on individual cases.
+
 To debug with `print()`, add your own code to the `if __name__ == "__main__":` block at the bottom of `problem.py` and run `run <problem> -d`. The block starts with Example 1 from the description commented out, with each expected output on its own `# # expected:` line below the `print`; uncomment it to use it. Linked list, tree, and other node-based problems use small builders from `debug_helpers.py`.
 
 ## Dashboard

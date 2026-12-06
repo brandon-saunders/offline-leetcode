@@ -14,6 +14,10 @@ Usage:
     run pb 1                   # Run project-based problem 01 (also `pb/1`, `pb <partial-name>`; `run pb` lists them)
     run 41 -d                  # Debug: run problem.py itself (its `__main__` block) instead of the tests
     run 41 --no-track          # Run the tests without logging a completion for the dashboard
+    run 41 --tb=long           # Full tracebacks (the default is --tb=short)
+
+A failing run prints a "failure hints" section above the short test summary: what the failed
+test checks, the failing input, and likely causes (from the test's docstring; see conftest.py).
 
 A full passing run (no test-selection flags like -k) logs a completion to .tracker/events.jsonl
 for the dashboard; passes within 30 minutes of the last logged one count once.
@@ -201,7 +205,8 @@ def main(argv: list[str]) -> int:
     extra_args = [a for a in extra_args if a != NO_TRACK_FLAG]
 
     print(f"Running {test_file.relative_to(REPO_ROOT)}", flush=True)
-    cmd = [python_bin, "-m", "pytest", "-q", "-x", str(test_file), *extra_args]
+    tb_default = [] if any(a.startswith("--tb") for a in extra_args) else ["--tb=short"]
+    cmd = [python_bin, "-m", "pytest", "-q", "-x", *tb_default, str(test_file), *extra_args]
     code = subprocess.call(cmd, cwd=REPO_ROOT)
     if code == 0 and track:
         _track_completion(matches[0].parent, extra_args)

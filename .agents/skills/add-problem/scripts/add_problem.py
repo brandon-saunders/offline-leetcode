@@ -65,6 +65,7 @@ def load_module(name: str, path: Path):
 
 RUN = load_module("_run_script", REPO_ROOT / "scripts" / "run")
 STUBS = load_module("_stubs_lib", REPO_ROOT / "scripts" / "stubs.py")
+HINTS = load_module("_check_test_hints", REPO_ROOT / "scripts" / "check_test_hints.py")
 PYTHON = str(VENV_PYTHON if VENV_PYTHON.exists() else sys.executable)
 
 
@@ -338,6 +339,9 @@ def cmd_verify(args: list[str]) -> int:
     check(not problems, "problem.py stub shape" + (f": {'; '.join(problems)}" if problems else ""))
     expected_header = header_text(folder)
     check(stub.startswith(expected_header + "\n"), "run-commands header matches `header` output (followed by a blank line)")
+
+    hint_problems = HINTS.check_file(folder / "test_problem.py")
+    check(not hint_problems, "test hints (docstrings, case ids)" + "".join(f"\n        {p}" for p in hint_problems[:8]))
 
     for selector in selectors:
         matches = RUN.find_problems(selector.replace(" ", "/", 1) if " " in selector else selector)

@@ -5,7 +5,7 @@ Offline Python practice repo: LeetCode problems in `leetcode/<topic>/<NNNN-slug>
 ## Problem folder layout
 
 - `problem.py` - user's solution only: header comment with run and `rst` reset commands, `class Solution`, then an `if __name__ == "__main__":` debug block with Example 1 commented out (each `# print(...)` followed by a `# # expected: ...` line; ends in `pass`; the user writes their own debug code there). Never put tests here.
-- `test_problem.py` - pytest tests; imports via `from problem import Solution` (plus any other classes it needs).
+- `test_problem.py` - pytest tests; imports via `from problem import Solution` (plus any other classes it needs). Every test function has a hint docstring (`Label: what it checks`, blank line, `- ` likely causes), and literal parametrize cases use `pytest.param(..., id=..., marks=pytest.mark.hint(...))`. `conftest.py` prints these as "failure hints" when a test fails; `python3 scripts/check_test_hints.py [paths]` checks the format.
 - `problem-description.md`, `solution.md`, `preface.md` - reference docs.
 
 ## Running tests
@@ -14,7 +14,7 @@ Offline Python practice repo: LeetCode problems in `leetcode/<topic>/<NNNN-slug>
 - `scripts/rst <selector>... | --all [-y]` resets `problem.py` files to their blank starters (asks for confirmation; same selectors as `run`).
 - `debug_helpers.py` (root) - builders used by the commented debug blocks (`build_list`, `build_tree`, `find_node`, etc.).
 - Full suite: `.venv/bin/python -m pytest` (testpaths: `leetcode`, `oa-prep`, `project-based`). Unsolved stubs fail by design (`NotImplementedError`).
-- Root `conftest.py` swaps `sys.path`/`sys.modules["problem"]` per test module so each test file imports its sibling `problem.py`. Keep it when changing pytest config.
+- Root `conftest.py` swaps `sys.path`/`sys.modules["problem"]` per test module so each test file imports its sibling `problem.py`, and prints the failure hints section. Keep it when changing pytest config. `scripts/run` passes `--tb=short` unless the user gives a `--tb` flag.
 
 ## Dashboard
 

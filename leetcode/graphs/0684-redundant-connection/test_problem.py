@@ -5,31 +5,27 @@ import pytest
 from pytest import param
 
 from problem import Solution
+from testinfo import check
 
-hint = pytest.mark.hint
+
+def check_redundant(edges, expected, solver=None):
+    solver = solver or Solution()
+    check(lambda: solver.findRedundantConnection([edge[:] for edge in edges]), expected,
+          inputs={"edges": edges})
 
 
 @pytest.mark.parametrize("edges,expected", [
     param([[1, 2], [1, 3], [2, 3]], [2, 3], id="example-1"),
     param([[1, 2], [2, 3], [3, 4], [1, 4], [1, 5]], [1, 4], id="example-2"),
-    param([[1, 2], [2, 3], [1, 3]], [1, 3], id="triangle-closed-by-1-3",
-          marks=hint("[1, 3] is the edge that joins two nodes already connected, so it is the answer.")),
-    param([[2, 3], [3, 4], [2, 4], [1, 2]], [2, 4], id="tree-edge-listed-last",
-          marks=hint("The last edge [1, 2] is not on the cycle. Return the last cycle edge, [2, 4], not the last edge overall.")),
-    param([[1, 4], [3, 4], [1, 2], [2, 3]], [2, 3], id="square-closed-last",
-          marks=hint("The 4-cycle closes only when [2, 3] arrives, the last of its edges in the input.")),
-    param([[1, 3], [1, 2], [2, 3]], [2, 3], id="triangle-listed-out-of-order",
-          marks=hint("All three edges are on the cycle; [2, 3] comes last in the input, so it is the answer.")),
+    param([[1, 2], [2, 3], [1, 3]], [1, 3], id="triangle-closed-by-1-3"),
+    param([[2, 3], [3, 4], [2, 4], [1, 2]], [2, 4], id="tree-edge-listed-last"),
+    param([[1, 4], [3, 4], [1, 2], [2, 3]], [2, 3], id="square-closed-last"),
+    param([[1, 3], [1, 2], [2, 3]], [2, 3], id="triangle-listed-out-of-order"),
 ])
 def test_examples_and_last_cycle_edge(edges, expected):
     """Examples and edge cases: the two LeetCode examples plus small cycles listed in different orders, with
-    and without a tree edge after the cycle. The answer is the last edge in the input that lies on the cycle.
-
-    - Process edges in input order with union-find and return the first edge whose endpoints already share a root.
-    - Nodes are labeled 1..n, so size the parent array n + 1.
-    - Return the edge as given, [u, v], not sorted or reversed.
-    """
-    assert Solution().findRedundantConnection([edge[:] for edge in edges]) == expected
+    and without a tree edge after the cycle. The answer is the last edge in the input that lies on the cycle."""
+    check_redundant(edges, expected)
 
 
 def connected(n, edges):
@@ -53,12 +49,7 @@ def removal_oracle(edges):
 
 def test_all_small_unicyclic_graphs_in_varied_orders():
     """Brute-force check: every connected graph with n nodes and n edges for n = 3-5, each in 3 shuffled
-    orders, compared against removing the latest edge that leaves a tree. The Message line shows the edges.
-
-    - Union must link the roots: parent[find(a)] = find(b). Setting parent[a] = b loses a's earlier links and misses the cycle.
-    - Reset the parent array inside findRedundantConnection; one Solution object is reused here.
-    - Returning the last edge in the list fails when a tree edge comes after the cycle closes.
-    """
+    orders, compared against removing the latest edge that leaves a tree."""
     rng = Random(684)
     solver = Solution()
     for n in range(3, 6):
@@ -69,16 +60,12 @@ def test_all_small_unicyclic_graphs_in_varied_orders():
                 edges = [list(edge) for edge in chosen]
                 rng.shuffle(edges)
                 expected = removal_oracle(edges)
-                assert solver.findRedundantConnection([edge[:] for edge in edges]) == expected, repr(edges)
+                check_redundant(edges, expected, solver)
 
 
 def test_seeded_larger_trees_plus_edge():
     """Brute-force check: 80 random trees on 6-25 nodes plus one extra edge, shuffled, compared against
-    removing the latest edge that leaves a tree. The Message line shows the edges.
-
-    - Larger trees build longer parent chains. If find does not follow parents all the way to the root, two nodes in the same tree look separate.
-    - Copy the failing edges into the -d block and print the roots after each union to see where the cycle is detected.
-    """
+    removing the latest edge that leaves a tree."""
     rng = Random(1684)
     solver = Solution()
     for _ in range(80):
@@ -89,18 +76,14 @@ def test_seeded_larger_trees_plus_edge():
         edges.append(list(rng.choice(choices)))
         rng.shuffle(edges)
         expected = removal_oracle(edges)
-        assert solver.findRedundantConnection([edge[:] for edge in edges]) == expected, repr(edges)
+        check_redundant(edges, expected, solver)
 
 
 def test_maximum_length_cycle():
     """Performance: 1,000 nodes in a single cycle, the path 1-2-...-1000 closed by [1, 1000]; the answer is
-    [1, 1000].
-
-    - Every edge before [1, 1000] joins two separate groups. If an earlier edge comes back, union is not merging roots.
-    - Without path compression or union by rank, find can walk a 1,000-long chain on every call; add one of them.
-    """
+    [1, 1000]."""
     edges = [[i, i + 1] for i in range(1, 1000)] + [[1, 1000]]
-    assert Solution().findRedundantConnection(edges) == [1, 1000]
+    check(lambda: Solution().findRedundantConnection(edges), [1, 1000], inputs={"edges": edges})
 
 
 if __name__ == "__main__":

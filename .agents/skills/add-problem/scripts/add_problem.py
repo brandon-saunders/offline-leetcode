@@ -65,7 +65,7 @@ def load_module(name: str, path: Path):
 
 RUN = load_module("_run_script", REPO_ROOT / "scripts" / "run")
 STUBS = load_module("_stubs_lib", REPO_ROOT / "scripts" / "stubs.py")
-HINTS = load_module("_check_test_hints", REPO_ROOT / "scripts" / "check_test_hints.py")
+CHECKS = load_module("_check_tests", REPO_ROOT / "scripts" / "check_tests.py")
 PYTHON = str(VENV_PYTHON if VENV_PYTHON.exists() else sys.executable)
 
 
@@ -340,8 +340,8 @@ def cmd_verify(args: list[str]) -> int:
     expected_header = header_text(folder)
     check(stub.startswith(expected_header + "\n"), "run-commands header matches `header` output (followed by a blank line)")
 
-    hint_problems = HINTS.check_file(folder / "test_problem.py")
-    check(not hint_problems, "test hints (docstrings, case ids)" + "".join(f"\n        {p}" for p in hint_problems[:8]))
+    test_problems = CHECKS.check_file(folder / "test_problem.py")
+    check(not test_problems, "test file format (testinfo helpers, case ids, no hints)" + "".join(f"\n        {p}" for p in test_problems[:8]))
 
     for selector in selectors:
         matches = RUN.find_problems(selector.replace(" ", "/", 1) if " " in selector else selector)
@@ -354,10 +354,13 @@ def cmd_verify(args: list[str]) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         xml = tmp_path / "stub.xml"
-        subprocess.run(
-            [PYTHON, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(folder / "test_problem.py"), f"--junitxml={xml}"],
+        proc = subprocess.run(
+            [PYTHON, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovider", str(folder / "test_problem.py"), f"--junitxml={xml}"],
             capture_output=True, text=True, cwd=REPO_ROOT,
         )
+        unrecorded = proc.stdout.count(CHECKS.UNRECORDED)
+        check(not unrecorded, f"blank stub: every failure records INPUT/EXPECTED/OUTPUT via check()/run_ops()"
+              + (f" ({unrecorded} failure(s) did not)" if unrecorded else ""))
         if xml.exists():
             total, failures, errors = junit_counts(xml)
             not_impl = [f for f in failures if "NotImplementedError" not in f]
@@ -375,6 +378,7 @@ def cmd_verify(args: list[str]) -> int:
         work = tmp_path / "work" / folder.name
         shutil.copytree(folder, work, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(REPO_ROOT / "conftest.py", tmp_path / "work" / "conftest.py")
+        shutil.copy(REPO_ROOT / "testinfo.py", tmp_path / "work" / "testinfo.py")
         (work / "problem.py").write_text(solved)
         xml = tmp_path / "ref.xml"
         proc = subprocess.run(

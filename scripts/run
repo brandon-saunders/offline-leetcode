@@ -16,8 +16,8 @@ Usage:
     run 41 --no-track          # Run the tests without logging a completion for the dashboard
     run 41 --tb=long           # Full tracebacks (the default is --tb=short)
 
-A failing run prints a "failure hints" section above the short test summary: what the failed
-test checks, the failing input, and likely causes (from the test's docstring; see conftest.py).
+A failing run prints a "test info" section with the INPUT, EXPECTED and OUTPUT of the failing
+solution call (recorded by testinfo.py; see conftest.py), then the traceback.
 
 A full passing run (no test-selection flags like -k) logs a completion to .tracker/events.jsonl
 for the dashboard; passes within 30 minutes of the last logged one count once.

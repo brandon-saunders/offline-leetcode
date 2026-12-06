@@ -5,8 +5,7 @@ import pytest
 from pytest import param
 
 from problem import Solution
-
-hint = pytest.mark.hint
+from testinfo import check
 
 
 def is_balanced(text):
@@ -18,57 +17,59 @@ def is_balanced(text):
     return balance == 0
 
 
+def all_balanced(n):
+    return sorted(''.join(chars) for chars in product('()', repeat=2 * n) if is_balanced(chars))
+
+
 @pytest.mark.parametrize(('n', 'expected'), [
     param(3, {'((()))', '(()())', '(())()', '()(())', '()()()'}, id="example-1"),
     param(1, {'()'}, id="example-2"),
 ])
 def test_official_examples(n, expected):
     """Examples: n = 3 gives the five strings ((())), (()()), (())(), ()(()), ()()() and n = 1 gives ().
-    Order does not matter, but there must be no duplicates.
+    Order does not matter, but there must be no duplicates."""
 
-    - Add '(' while opened < n and ')' while closed < opened. Allowing ')' when closed == opened creates invalid strings.
-    - Save the string only when its length is 2 * n.
-    - If you build with a shared list, append ''.join(path) and pop after each recursive call, or results will be empty or repeated.
-    """
-    actual = Solution().generateParenthesis(n)
-    assert len(actual) == len(expected)
-    assert set(actual) == expected
+    def valid(actual):
+        assert len(actual) == len(expected), f"expected {len(expected)} strings, got {len(actual)}"
+        assert set(actual) == expected, "the set of strings does not match"
+        return True
+
+    check(lambda: Solution().generateParenthesis(n), sorted(expected),
+          inputs={"n": n}, valid=valid, note="any order, no duplicates")
 
 
 @pytest.mark.parametrize('n', range(1, 9))
 def test_all_supported_sizes(n):
     """Brute-force check: for each n from 1 to 8, the result must be a list of distinct balanced strings of
     length 2n, with the Catalan number C(n) of them (1430 at n = 8). For n <= 5 it must equal the set of
-    all balanced strings found by trying every string of '(' and ')'.
+    all balanced strings found by trying every string of '(' and ')'."""
+    expected = all_balanced(n)
 
-    - A count below C(n) means valid branches are pruned. Check the opened < n and closed < opened conditions.
-    - Duplicates come from inserting '()' into smaller results; build left to right by backtracking instead.
-    - Return a list of str, not a set or a list of character lists.
-    """
-    actual = Solution().generateParenthesis(n)
-    assert isinstance(actual, list)
-    assert all(isinstance(text, str) for text in actual)
-    assert len(actual) == len(set(actual)) == comb(2 * n, n) // (n + 1)
-    for text in actual:
-        assert len(text) == 2 * n
-        assert set(text) <= {'(', ')'}
-        assert is_balanced(text)
-    if n <= 5:
-        expected = {''.join(chars) for chars in product('()', repeat=2 * n)
-                    if is_balanced(chars)}
-        assert set(actual) == expected
+    def valid(actual):
+        assert isinstance(actual, list), "the result must be a list"
+        assert all(isinstance(text, str) for text in actual), "every item must be a str"
+        assert len(actual) == len(set(actual)), "the result contains duplicates"
+        catalan = comb(2 * n, n) // (n + 1)
+        assert len(actual) == catalan, f"expected {catalan} strings, got {len(actual)}"
+        for text in actual:
+            assert len(text) == 2 * n, f"{text!r} does not have length {2 * n}"
+            assert set(text) <= {'(', ')'}, f"{text!r} contains characters other than '(' and ')'"
+            assert is_balanced(text), f"{text!r} is not balanced"
+        if n <= 5:
+            assert set(actual) == set(expected), "the set of strings does not match"
+        return True
+
+    check(lambda: Solution().generateParenthesis(n), expected,
+          inputs={"n": n}, valid=valid, note="any order, no duplicates")
 
 
 def test_repeated_calls_do_not_leak_state():
     """Edge case: one Solution object called with n = 2 and then n = 1; the second call must return
-    exactly ['()'].
-
-    - Do not keep the result list on self or as a default argument; create a new list in each call.
-    - Results left over from the n = 2 call show up here as extra strings.
-    """
+    exactly ['()']."""
     solver = Solution()
-    assert set(solver.generateParenthesis(2)) == {'(())', '()()'}
-    assert solver.generateParenthesis(1) == ['()']
+    check(lambda: solver.generateParenthesis(2), ['(())', '()()'], inputs={"n": 2},
+          valid=lambda actual: set(actual) == {'(())', '()()'}, note="any order")
+    check(lambda: solver.generateParenthesis(1), ['()'], inputs={"n": 1})
 
 
 if __name__ == "__main__":

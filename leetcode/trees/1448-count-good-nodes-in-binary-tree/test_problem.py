@@ -5,8 +5,7 @@ import pytest
 from pytest import param
 
 from problem import TreeNode, Solution
-
-hint = pytest.mark.hint
+from testinfo import check
 
 
 def build(values):
@@ -71,38 +70,28 @@ def random_tree(rng, count, values):
     param([3,1,4,3,None,1,5],4, id="example-1"),
     param([3,3,None,4,2],3, id="example-2"),
     param([1],1, id="example-3"),
-    param([-10000,-10000,-9999],3, id="all-negative",
-          marks=hint("Every node is good. Starting the running max at 0 instead of root.val or -inf makes them all fail.")),
-    param([3,100,4,1,None,3,5],4, id="max-is-per-path",
-          marks=hint("100 is only on the left path. The right branch still has max 4 there, so 4 and 5 are good: 3, 100, 4, 5.")),
-    param([5,4,None,4,None,4],1, id="equal-to-parent-not-root",
-          marks=hint("Each 4 equals its parent but is below the root 5. Compare to the path maximum, not the parent.")),
-    param([0,0,0,0,0],5, id="all-equal", marks=hint("Equal to the path max counts as good, so all 5 nodes count. Use >=, not >.")),
+    param([-10000,-10000,-9999],3, id="all-negative"),
+    param([3,100,4,1,None,3,5],4, id="max-is-per-path"),
+    param([5,4,None,4,None,4],1, id="equal-to-parent-not-root"),
+    param([0,0,0,0,0],5, id="all-equal"),
 ])
 def test_examples_and_path_maximum(values, expected):
     """Examples and edge cases: the three LeetCode examples plus all-negative values, a large value on
     one branch only, chains of equal values, and an all-zero tree. Each case also checks a fresh [-1]
-    tree on the same Solution, which must return 1.
-
-    - A node is good when node.val >= the max on its root path. Use >=; ties count.
-    - Pass the running max down each path separately. A single shared max lets one branch's large value hide good nodes on another branch.
-    - Start the max at root.val (or -inf). Starting at 0 fails when all values are negative.
-    - A counter on self must be reset per call; the follow-up [-1] check catches leftover state.
-    """
+    tree on the same Solution, which must return 1."""
     root = build(values)
     solution = Solution()
-    assert solution.goodNodes(root) == expected
-    assert solution.goodNodes(build([-1])) == 1
+    check_answer(solution, root, expected)
+    check_answer(solution, build([-1]), 1)
+
+
+def check_answer(solver, root, expected):
+    check(lambda: solver.goodNodes(root), expected, inputs={"root": root})
 
 
 def test_explicit_path_oracle():
     """Brute-force check: random trees of 1-99 nodes (seed 1448) with values in [-5, 5], compared against
-    storing each node's full root path and checking that no value on it is larger.
-
-    - Small values repeat, so ties are frequent. A strict > comparison undercounts.
-    - Update the max with max(max_so_far, node.val) before visiting the children, not after.
-    - The Message line shows the tree size. Look for a branch where a large value sits above smaller ones.
-    """
+    storing each node's full root path and checking that no value on it is larger."""
     rng = random.Random(1448)
     for size in range(1,100):
         root = random_tree(rng,size,lambda _: rng.randint(-5,5))
@@ -114,23 +103,18 @@ def test_explicit_path_oracle():
             for child in (node.left,node.right):
                 if child is not None:
                     stack.append((child,path+[node.val]))
-        assert Solution().goodNodes(root) == expected, f"size={size}"
+        check_answer(Solution(), root, expected)
 
 
 def test_maximum_depth_and_equal_values():
     """Performance: a right-only chain of 100,000 nodes, all -10,000; every node is good, so the answer is
-    100,000.
-
-    - The chain is 100,000 deep. Recursive DFS relies on the raised recursion limit; an iterative stack of (node, max) pairs has no depth limit.
-    - Copying the whole path list at each node is O(n^2) here. Carry only the running max.
-    - All values are -10,000 and equal, so a max starting at 0 or a strict > comparison gives the wrong count.
-    """
+    100,000."""
     root = TreeNode(-10000)
     node = root
     for _ in range(99999):
         node.right = TreeNode(-10000)
         node = node.right
-    assert Solution().goodNodes(root) == 100000
+    check_answer(Solution(), root, 100000)
 
 
 if __name__ == "__main__":

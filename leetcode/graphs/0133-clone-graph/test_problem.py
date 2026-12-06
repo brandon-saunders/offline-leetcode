@@ -4,8 +4,7 @@ import pytest
 from pytest import param
 
 from problem import Node, Solution
-
-hint = pytest.mark.hint
+from testinfo import check
 
 
 def check_clone(adjacency, solver=None):
@@ -15,69 +14,69 @@ def check_clone(adjacency, solver=None):
     lists_before = [node.neighbors for node in originals]
     snapshots = [list(node.neighbors) for node in originals]
     solver = solver or Solution()
-    copied = solver.cloneGraph(originals[0] if originals else None)
-    if not originals:
-        assert copied is None
-        return
-    assert copied is not None and copied.val == 1
-    found = {}
-    stack = [copied]
-    original_set = set(originals)
-    while stack:
-        node = stack.pop()
-        assert isinstance(node, Node)
-        assert node not in original_set
-        if node.val in found:
-            assert found[node.val] is node, "A shared vertex must have exactly one clone"
-            continue
-        found[node.val] = node
-        assert 1 <= node.val <= len(originals)
-        assert all(node.neighbors is not original.neighbors for original in originals)
-        assert sorted(neighbor.val for neighbor in node.neighbors) == sorted(adjacency[node.val - 1])
-        stack.extend(node.neighbors)
-    assert set(found) == set(range(1, len(originals) + 1))
-    assert len({id(node.neighbors) for node in found.values()}) == len(found)
-    for node, old_list, snapshot in zip(originals, lists_before, snapshots):
-        assert node.neighbors is old_list
-        assert node.neighbors == snapshot
-        assert node.val == originals.index(node) + 1
-    # A mutation of the clone's own list and value must not leak to the input.
-    copied.val = -1
-    copied.neighbors.clear()
-    assert originals[0].val == 1
-    assert originals[0].neighbors == snapshots[0]
+    start = originals[0] if originals else None
+
+    def valid(copied):
+        if not originals:
+            assert copied is None, "an empty graph (node is None) must return None"
+            return True
+        assert copied is not None, "the clone of a non-empty graph is None"
+        assert isinstance(copied, Node), "cloneGraph must return a Node"
+        assert copied.val == 1, f"the returned node has val {copied.val}, not 1"
+        found = {}
+        stack = [copied]
+        original_set = set(originals)
+        while stack:
+            node = stack.pop()
+            assert isinstance(node, Node), f"a neighbor in the clone is {type(node).__name__}, not Node"
+            assert node not in original_set, f"node {node.val} in the clone is an original node, not a copy"
+            if node.val in found:
+                assert found[node.val] is node, f"node {node.val} has more than one clone"
+                continue
+            found[node.val] = node
+            assert 1 <= node.val <= len(originals), f"the clone has a node with val {node.val}, which is not in the graph"
+            assert all(node.neighbors is not original.neighbors for original in originals), \
+                f"clone {node.val} shares its neighbors list with an original node"
+            assert sorted(neighbor.val for neighbor in node.neighbors) == sorted(adjacency[node.val - 1]), \
+                f"clone {node.val} has neighbors {sorted(n.val for n in node.neighbors)}, " \
+                f"not {sorted(adjacency[node.val - 1])}"
+            stack.extend(node.neighbors)
+        assert set(found) == set(range(1, len(originals) + 1)), \
+            f"the clone reaches nodes {sorted(found)}, not 1..{len(originals)}"
+        assert len({id(node.neighbors) for node in found.values()}) == len(found), \
+            "two clones share one neighbors list"
+        for node, old_list, snapshot in zip(originals, lists_before, snapshots):
+            assert node.neighbors is old_list, f"original node {originals.index(node) + 1}'s neighbors list was replaced"
+            assert node.neighbors == snapshot, f"original node {originals.index(node) + 1}'s neighbors were changed"
+            assert node.val == originals.index(node) + 1, f"an original node's val was changed to {node.val}"
+        # A mutation of the clone's own list and value must not leak to the input.
+        copied.val = -1
+        copied.neighbors.clear()
+        assert originals[0].val == 1, "changing the clone's val changed the original node"
+        assert originals[0].neighbors == snapshots[0], "clearing the clone's neighbors changed the original node"
+        return True
+
+    check(lambda: solver.cloneGraph(start), adjacency if originals else None,
+          inputs={"node": start}, valid=valid, note="a deep copy: new nodes with the same adjacency")
 
 
 @pytest.mark.parametrize("adjacency", [
     param([[2, 4], [1, 3], [2, 4], [1, 3]], id="example-1"),
     param([[]], id="example-2"),
     param([], id="example-3"),
-    param([[2], [1]], id="two-nodes",
-          marks=hint("1 and 2 point at each other; the clone of 2 must point back at the same clone of 1.")),
-    param([[2, 3], [1, 3], [1, 2]], id="triangle",
-          marks=hint("A 3-cycle: each node is reached from two directions, so look up existing clones before creating one.")),
-    param([[2, 3, 4], [1, 5], [1, 5], [1, 5], [2, 3, 4]], id="shared-neighbors",
-          marks=hint("Nodes 1 and 5 share neighbors 2, 3, 4. Each of those must be cloned once and shared.")),
+    param([[2], [1]], id="two-nodes"),
+    param([[2, 3], [1, 3], [1, 2]], id="triangle"),
+    param([[2, 3, 4], [1, 5], [1, 5], [1, 5], [2, 3, 4]], id="shared-neighbors"),
 ])
 def test_examples_and_shared_neighbors(adjacency):
     """Examples and edge cases: the three LeetCode examples (a 4-cycle, one node, no node) plus 2-node,
-    triangle, and shared-neighbor graphs. Checks that every clone is a new Node with its own neighbors list.
-
-    - Return None for an empty graph (node is None), and a single new Node with no neighbors for [[]].
-    - Keep a dict from original node to clone and create the clone when a node is first seen. Without it, cycles loop forever and shared nodes get two clones.
-    - Give each clone a new list and append clones to it. Copying node.neighbors or appending original nodes links the clone back into the input graph.
-    """
+    triangle, and shared-neighbor graphs. Checks that every clone is a new Node with its own neighbors list."""
     check_clone(adjacency)
 
 
 def test_all_small_connected_graphs():
     """Brute-force check: every connected undirected graph on 1-4 nodes, checked edge by edge against the
-    input, reusing one Solution object for all calls.
-
-    - Reset the original-to-clone map inside cloneGraph. Storing it on self makes a later call return clones from an earlier graph.
-    - A node whose val is wrong or that appears twice means the map was keyed by val in one place and by node in another.
-    - Each undirected edge must appear once in each endpoint's list; appending the clone twice for one edge doubles it.
-    """
+    input, reusing one Solution object for all calls."""
     solver = Solution()
     for n in range(1, 5):
         possible = list(combinations(range(n), 2))
@@ -95,29 +94,35 @@ def test_all_small_connected_graphs():
 
 
 def test_maximum_complete_graph():
-    """Performance: the complete graph on 100 nodes (4,950 edges); every node is a neighbor of every other.
-
-    - Each node must be cloned and expanded once, O(V + E). Re-expanding a node every time it is reached does O(V * E) work here.
-    - Neighbor lists must keep all 99 entries for each node.
-    """
+    """Performance: the complete graph on 100 nodes (4,950 edges); every node is a neighbor of every other."""
     check_clone([[j for j in range(1, 101) if j != i] for i in range(1, 101)])
 
 
 def test_repeated_calls_are_independent():
     """Edge case: cloneGraph called twice on the same single node with one Solution object must return two
-    different new nodes with separate empty neighbor lists.
-
-    - Create the original-to-clone dict inside cloneGraph, not in __init__ or at class level, so the second call does not return the first clone.
-    - Build each clone with Node(node.val), which gets its own empty list. Passing node.neighbors or one shared list to both clones makes the lists the same object.
-    """
+    different new nodes with separate empty neighbor lists."""
     node = Node(1)
     solver = Solution()
-    first = solver.cloneGraph(node)
-    second = solver.cloneGraph(node)
-    assert first is not second and first is not node and second is not node
-    assert first.val == second.val == 1
-    assert first.neighbors == second.neighbors == []
-    assert first.neighbors is not second.neighbors
+
+    def valid_first(copied):
+        assert copied is not None and copied is not node, "the clone must be a new Node, not the input node"
+        assert copied.val == 1, f"the clone has val {copied.val}, not 1"
+        assert copied.neighbors == [], "the clone of a lone node must have no neighbors"
+        return True
+
+    first = check(lambda: solver.cloneGraph(node), [[]], inputs={"node": node}, valid=valid_first,
+                  note="a new Node with val 1 and no neighbors")
+
+    def valid_second(copied):
+        assert copied is not None and copied is not node, "the clone must be a new Node, not the input node"
+        assert copied is not first, "the second call returned the same node as the first call"
+        assert copied.val == 1, f"the clone has val {copied.val}, not 1"
+        assert copied.neighbors == [], "the clone of a lone node must have no neighbors"
+        assert copied.neighbors is not first.neighbors, "the two clones share one neighbors list"
+        return True
+
+    check(lambda: solver.cloneGraph(node), [[]], inputs={"node": node}, valid=valid_second,
+          note="a second new Node, separate from the first call's clone")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 [tool.pytest.ini_options]
 minversion = "9.2"
-addopts = "--import-mode=importlib"
+addopts = "--import-mode=importlib -rN"
 python_files = ["test_problem.py"]
 testpaths = ["leetcode", "oa-prep", "project-based"]

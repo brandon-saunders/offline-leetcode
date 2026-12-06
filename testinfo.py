@@ -193,7 +193,7 @@ def _snapshot(value):
     """Plain-data copy (nodes converted) plus its repr, taken now so later mutation does not leak in."""
     plain = to_plain(value)
     text = repr(plain)
-    return {"text": text, "plain": plain if len(text) <= LARGE_LIMIT else None, "summary": _summary(plain)}
+    return {"text": text, "plain": plain, "summary": _summary(plain)}
 
 
 def _short(value) -> str:
@@ -312,7 +312,7 @@ def _graph_values(start):
 
 def _fmt(snap, prefix: str = "") -> list[str]:
     """Lines for one snapshot, `prefix` on the first line and continuation lines aligned under it."""
-    if snap["plain"] is None and len(snap["text"]) > LARGE_LIMIT:
+    if _hidden(snap):
         return [f"{prefix}(too large to show: {snap['summary']})"]
     text = snap["text"]
     if len(prefix) + len(text) > WIDTH and isinstance(snap["plain"], (list, tuple, dict)) and not isinstance(snap["plain"], _Cycle):
@@ -323,7 +323,7 @@ def _fmt(snap, prefix: str = "") -> list[str]:
 
 
 def _hidden(snap) -> bool:
-    return snap["plain"] is None and len(snap["text"]) > LARGE_LIMIT
+    return len(snap["text"]) > LARGE_LIMIT
 
 
 def render(record: dict | None) -> list[str]:
@@ -374,13 +374,7 @@ def _call_args(args_repr: str) -> str:
 
 def _first_difference(expected_snap, output_snap) -> str | None:
     """For hidden list/str values: where they first differ, so a large failure still says something."""
-    try:
-        import ast
-
-        expected = ast.literal_eval(expected_snap["text"])
-        output = ast.literal_eval(output_snap["text"])
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
-        return None
+    expected, output = expected_snap["plain"], output_snap["plain"]
     if not (isinstance(expected, (list, str, tuple)) and isinstance(output, (list, str, tuple))):
         return None
     for index, (a, b) in enumerate(zip(expected, output)):

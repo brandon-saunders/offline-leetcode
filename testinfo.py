@@ -9,7 +9,8 @@ when the test fails, conftest.py prints them in the "test info" section.
     run_ops(MinStack, ["MinStack", "push", "getMin"], [[], [-2], []], [None, None, -2])
 
 Linked list, tree, graph and random-pointer nodes print in LeetCode's list format. Values whose
-printed form is longer than LARGE_LIMIT characters are left out (performance tests).
+printed form is longer than LARGE_LIMIT characters are left out; the test info then shows where
+expected and output first differ, and for run_ops, the steps around the first mismatch.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ import reprlib
 # Longest printed value shown in full; longer ones are left out of the test info
 LARGE_LIMIT = 2000
 WIDTH = 100
+# Steps shown on each side of the first mismatch when run_ops lists are too large to print
+WINDOW = 5
 
 _record: dict | None = None
 _case = 0
@@ -143,6 +146,7 @@ def run_ops(cls, ops: list[str], args: list[list], expected: list, *, compare=No
     }
     compare = compare or (lambda op, out, exp: same(out, exp))
     outputs: list = []
+    oks: list[bool] = []
     first_exc = None
     mismatch = None
     obj = None
@@ -160,6 +164,7 @@ def run_ops(cls, ops: list[str], args: list[list], expected: list, *, compare=No
             result = result if isinstance(result, Raised) else None
         outputs.append(result)
         ok = not isinstance(result, Raised) and _safe(compare, op, result, expected[index])
+        oks.append(ok)
         if not ok and mismatch is None:
             mismatch = index
 
@@ -172,6 +177,11 @@ def run_ops(cls, ops: list[str], args: list[list], expected: list, *, compare=No
             _short(expected[mismatch]),
             _short(outputs[mismatch]),
         )
+        # Steps around the first mismatch, shown when the full lists are too large to print
+        _record["window"] = [
+            (i, ops[i], _short(args[i]), _short(expected[i]), _short(outputs[i]), oks[i])
+            for i in range(max(0, mismatch - WINDOW), min(len(ops), mismatch + WINDOW + 1))
+        ]
         if first_exc is not None:
             raise first_exc
         raise AssertionError(f"wrong answer at index {mismatch} (see test info)")
@@ -326,6 +336,9 @@ def _hidden(snap) -> bool:
     return len(snap["text"]) > LARGE_LIMIT
 
 
+LARGE_HEADER = "Large test failed. Values too large to show are left out."
+
+
 def render(record: dict | None) -> list[str]:
     """The test info lines for a failed test's record (an explanation when there is none)."""
     if record is None or not record["failed"]:
@@ -337,7 +350,7 @@ def render(record: dict | None) -> list[str]:
     if record["kind"] == "check":
         snaps = [snap for _, snap in record["inputs"]] + [record["expected"], record["output"]]
         if any(_hidden(snap) for snap in snaps):
-            lines += ["Performance test failed. Values too large to show are left out.", ""]
+            lines += [LARGE_HEADER, ""]
         lines.append("INPUT:")
         for name, snap in record["inputs"]:
             lines += _fmt(snap, f"{name} = ")
@@ -354,7 +367,7 @@ def render(record: dict | None) -> list[str]:
 
     snaps = [record["ops"], record["args"], record["expected"], record["output"]]
     if any(_hidden(snap) for snap in snaps):
-        lines += ["Performance test failed. Values too large to show are left out.", ""]
+        lines += [LARGE_HEADER, ""]
     if _hidden(record["ops"]) or _hidden(record["args"]):
         lines += ["INPUT:", *_fmt(record["ops"], "operations = "), *_fmt(record["args"], "arguments = ")]
     else:
@@ -364,6 +377,13 @@ def render(record: dict | None) -> list[str]:
     if record["mismatch"]:
         index, op, args, expected, output = record["mismatch"]
         lines += ["", f"First mismatch at index {index:,}: {op}{_call_args(args)} expected {expected}, got {output}"]
+        if any(_hidden(snap) for snap in snaps) and record.get("window"):
+            window = record["window"]
+            lines += ["", f"Steps {window[0][0]:,}-{window[-1][0]:,} around it (* marks a wrong step):"]
+            calls = [f"{op}{_call_args(args)}" for _, op, args, _, _, _ in window]
+            width = max(len(call) for call in calls)
+            for (i, _, _, expected, output, ok), call in zip(window, calls):
+                lines.append(f"{' ' if ok else '*'} {i:>7,}  {call:<{width}}  expected {expected}, got {output}")
     return lines
 
 
